@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TODO App</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+            padding: 30px;
+        }
+        
+        h1 {
+            color: #333;
+            margin-bottom: 30px;
+            text-align: center;
+        }
+        
+        .input-area {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 30px;
+        }
+        
+        #taskInput {
+            flex: 1;
+            padding: 12px 16px;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 16px;
+            transition: border-color 0.3s;
+        }
+        
+        #taskInput:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        
+        button {
+            padding: 12px 24px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+        
+        button:hover {
+            background: #5568d3;
+        }
+        
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        
+        .todo-list {
+            list-style: none;
+        }
+        
+        .todo-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 16px;
+            background: #f8f9fa;
+            margin-bottom: 10px;
+            border-radius: 8px;
+            transition: all 0.3s;
+        }
+        
+        .todo-item:hover {
+            background: #e9ecef;
+            transform: translateX(5px);
+        }
+        
+        .todo-item.completed {
+            opacity: 0.6;
+        }
+        
+        .todo-item.completed .todo-text {
+            text-decoration: line-through;
+            color: #999;
+        }
+        
+        .checkbox {
+            width: 24px;
+            height: 24px;
+            cursor: pointer;
+        }
+        
+        .todo-text {
+            flex: 1;
+            font-size: 16px;
+            color: #333;
+        }
+        
+        .delete-btn {
+            padding: 8px 16px;
+            background: #dc3545;
+            font-size: 14px;
+        }
+        
+        .delete-btn:hover {
+            background: #c82333;
+        }
+        
+        .loading {
+            text-align: center;
+            padding: 20px;
+            color: #666;
+        }
+        
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 12px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        
+        .api-setup {
+            background: #fff3cd;
+            border: 2px solid #ffc107;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        
+        .api-setup h3 {
+            color: #856404;
+            margin-bottom: 10px;
+        }
+        
+        .api-setup input {
+            width: 100%;
+            padding: 10px;
+            margin-top: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📝 TODO App</h1>
+        
+        <div id="apiSetup" class="api-setup">
+            <h3>⚙️ API URLを設定してください</h3>
+            <p>GASでデプロイしたウェブアプリのURLを入力してください</p>
+            <input type="text" id="apiUrl" placeholder="https://script.google.com/macros/s/...">
+            <button onclick="saveApiUrl()" style="margin-top: 10px; width: 100%;">保存</button>
+        </div>
+        
+        <div id="errorMsg" class="error" style="display: none;"></div>
+        
+        <div class="input-area">
+            <input 
+                type="text" 
+                id="taskInput" 
+                placeholder="新しいタスクを入力..."
+                onkeypress="if(event.key==='Enter') addTodo()"
+            >
+            <button onclick="addTodo()" id="addBtn">追加</button>
+        </div>
+        
+        <div id="loading" class="loading" style="display: none;">読み込み中...</div>
+        
+        <ul id="todoList" class="todo-list"></ul>
+    </div>
+
+    <script>
+        let API_URL = localStorage.getItem('TODO_API_URL') || '';
+        
+        if (API_URL) {
+            document.getElementById('apiSetup').style.display = 'none';
+        } else {
+            document.getElementById('apiUrl').value = API_URL;
+        }
+        
+        function saveApiUrl() {
+            const url = document.getElementById('apiUrl').value.trim();
+            if (url) {
+                API_URL = url;
+                localStorage.setItem('TODO_API_URL', url);
+                document.getElementById('apiSetup').style.display = 'none';
+                loadTodos();
+            } else {
+                showError('URLを入力してください');
+            }
+        }
+        
+        function showError(message) {
+            const errorMsg = document.getElementById('errorMsg');
+            errorMsg.textContent = message;
+            errorMsg.style.display = 'block';
+            setTimeout(() => {
+                errorMsg.style.display = 'none';
+            }, 5000);
+        }
+        
+        async function loadTodos() {
+            if (!API_URL) return;
+            
+            document.getElementById('loading').style.display = 'block';
+            
+            try {
+                const response = await fetch(API_URL);
+                const result = await response.json();
+                
+                if (result.success) {
+                    displayTodos(result.data);
+                } else {
+                    showError('データの取得に失敗しました');
+                }
+            } catch (error) {
+                showError('エラー: ' + error.message);
+            } finally {
+                document.getElementById('loading').style.display = 'none';
+            }
+        }
+        
+        function displayTodos(todos) {
+            const todoList = document.getElementById('todoList');
+            todoList.innerHTML = '';
+            
+            todos.reverse().forEach(todo => {
+                const li = document.createElement('li');
+                li.className = `todo-item ${todo.completed ? 'completed' : ''}`;
+                li.innerHTML = `
+                    <input 
+                        type="checkbox" 
+                        class="checkbox" 
+                        ${todo.completed ? 'checked' : ''}
+                        onchange="toggleTodo(${todo.id})"
+                    >
+                    <span class="todo-text">${escapeHtml(todo.task)}</span>
+                    <button class="delete-btn" onclick="deleteTodo(${todo.id})">削除</button>
+                `;
+                todoList.appendChild(li);
+            });
+        }
+        
+        async function addTodo() {
+            if (!API_URL) {
+                showError('先にAPI URLを設定してください');
+                return;
+            }
+            
+            const input = document.getElementById('taskInput');
+            const task = input.value.trim();
+            
+            if (!task) return;
+            
+            const addBtn = document.getElementById('addBtn');
+            addBtn.disabled = true;
+            
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        action: 'add',
+                        task: task
+                    })
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    input.value = '';
+                    loadTodos();
+                } else {
+                    showError('追加に失敗しました');
+                }
+            } catch (error) {
+                showError('エラー: ' + error.message);
+            } finally {
+                addBtn.disabled = false;
+            }
+        }
+        
+        async function toggleTodo(id) {
+            try {
+                await fetch(API_URL, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        action: 'toggle',
+                        id: id
+                    })
+                });
+                
+                loadTodos();
+            } catch (error) {
+                showError('エラー: ' + error.message);
+            }
+        }
+        
+        async function deleteTodo(id) {
+            if (!confirm('このタスクを削除しますか？')) return;
+            
+            try {
+                await fetch(API_URL, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        action: 'delete',
+                        id: id
+                    })
+                });
+                
+                loadTodos();
+            } catch (error) {
+                showError('エラー: ' + error.message);
+            }
+        }
+        
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+        
+        // 初回読み込み
+        if (API_URL) {
+            loadTodos();
+        }
+    </script>
+</body>
+</html>
